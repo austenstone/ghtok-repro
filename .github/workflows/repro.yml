@@ -1,0 +1,39 @@
+name: repro
+on: workflow_dispatch
+permissions:
+  issues: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: create issue
+        id: iss
+        run: |
+          n=$(gh api repos/$GITHUB_REPOSITORY/issues -f title="repro" -f body="x" --jq .number)
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: create comment
+        id: c
+        run: |
+          resp=$(curl -sS -X POST -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GITHUB_REPOSITORY/issues/${{ steps.iss.outputs.n }}/comments \
+            -d '{"body":"created by bot"}')
+          echo "$resp" | jq '{id, user: .user.login}'
+          echo "id=$(echo "$resp" | jq -r .id)" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: PATCH own comment
+        run: |
+          curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -X PATCH -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GITHUB_REPOSITORY/issues/comments/${{ steps.c.outputs.id }} \
+            -d '{"body":"updated by bot"}' | tail -8
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: PATCH issue body (control)
+        run: |
+          curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -X PATCH -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GITHUB_REPOSITORY/issues/${{ steps.iss.outputs.n }} \
+            -d '{"body":"updated issue body"}' | tail -3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
