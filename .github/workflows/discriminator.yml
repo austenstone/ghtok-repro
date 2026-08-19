@@ -1,44 +1,35 @@
 name: discriminator
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        required: true
 permissions:
-  contents: write
+  contents: read
   issues: write
   pull-requests: write
 jobs:
   t:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - name: issue vs PR comment PATCH
         env:
           GH_TOKEN: ${{ github.token }}
           R: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
         run: |
           api() { curl -sS -o /tmp/b -w '%{http_code}' -X "$1" \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$R/$2" ${3:+-d "$3"}; }
 
-          ISSUE=$(api POST issues '{"title":"discriminator-issue"}')
-          IN=$(jq -r .number /tmp/b); echo "create issue: $ISSUE (#$IN)"
+          api POST issues '{"title":"disc"}' >/dev/null; IN=$(jq -r .number /tmp/b)
+          api POST "issues/$IN/comments" '{"body":"v1"}' >/dev/null; C1=$(jq -r .id /tmp/b)
+          A=$(api PATCH "issues/comments/$C1" '{"body":"v2"}')
+          echo "PATCH comment on ISSUE #$IN  -> $A"
 
-          C1=$(api POST "issues/$IN/comments" '{"body":"v1"}')
-          C1ID=$(jq -r .id /tmp/b); echo "POST issue comment: $C1 (id=$C1ID)"
+          api POST "issues/$PR/comments" '{"body":"v1"}' >/dev/null; C2=$(jq -r .id /tmp/b)
+          B=$(api PATCH "issues/comments/$C2" '{"body":"v2"}')
+          echo "PATCH comment on PR    #$PR -> $B"
 
-          P1=$(api PATCH "issues/comments/$C1ID" '{"body":"v2"}')
-          echo "PATCH ISSUE comment: $P1"; head -c 200 /tmp/b; echo
-
-          git config user.email a@b.c; git config user.name t
-          B="disc-$GITHUB_RUN_ID"; git checkout -q -b "$B"
-          echo x > f.txt; git add f.txt; git commit -qm t; git push -q origin "$B"
-
-          PR=$(api POST pulls "{\"title\":\"discriminator-pr\",\"head\":\"$B\",\"base\":\"main\"}")
-          PN=$(jq -r .number /tmp/b); echo "create PR: $PR (#$PN)"
-
-          C2=$(api POST "issues/$PN/comments" '{"body":"v1"}')
-          C2ID=$(jq -r .id /tmp/b); echo "POST pr comment: $C2 (id=$C2ID)"
-
-          P2=$(api PATCH "issues/comments/$C2ID" '{"body":"v2"}')
-          echo "PATCH PR comment: $P2"; head -c 200 /tmp/b; echo
-
-          echo "=== RESULT: issue=$P1 pr=$P2 ==="
+          echo "=== RESULT issue=$A pr=$B ==="
