@@ -1,0 +1,34 @@
+name: repro2
+on: workflow_dispatch
+permissions: write-all
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: PATCH human comment (write-all)
+        run: |
+          curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -X PATCH -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GITHUB_REPOSITORY/issues/comments/5347672490 \
+            -d '{"body":"human comment edited by bot"}' | tail -4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: create + PATCH own comment (write-all)
+        run: |
+          id=$(curl -sS -X POST -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GITHUB_REPOSITORY/issues/1/comments \
+            -d '{"body":"bot comment v1"}' | jq -r .id)
+          echo "created $id"
+          curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -X PATCH -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GITHUB_REPOSITORY/issues/comments/$id \
+            -d '{"body":"bot comment v2"}' | tail -4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: GraphQL updateIssueComment (write-all)
+        run: |
+          id=$(curl -sS -X POST -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/$GITHUB_REPOSITORY/issues/1/comments \
+            -d '{"body":"gql v1"}' | jq -r .node_id)
+          curl -sS -X POST -H "Authorization: bearer $GITHUB_TOKEN" https://api.github.com/graphql \
+            -d "{\"query\":\"mutation{updateIssueComment(input:{id:\\"$id\\",body:\\"gql v2\\"}){clientMutationId}}\"}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
